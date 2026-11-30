@@ -44,7 +44,7 @@ quantilica loterias check
 quantilica loterias sync -o /data/loterias
 
 # Converter acervo bruto para o Universal Hive Parquet Lake
-quantilica loterias convert /data/loterias /data/lake
+quantilica loterias convert -i /data/loterias --lake /data/lake
 ```
 
 ## Documentação dos dados
