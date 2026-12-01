@@ -5,6 +5,12 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Unreleased]
+
+### Alterado
+
+- **Conversão do detalhe mais rápida.** A conversão de `rateio` e `ganhadores_municipio` agora abre uma única conexão DuckDB por dataset (`LakeWriter.session()` do `quantilica-analytics` 0.16.0), em vez de uma por concurso gravado. O resultado no lake é o mesmo; a economia é de 10 a 35 ms por membro. O piso de `quantilica-analytics` sobe para 0.16.0.
+
 ## [0.4.0] - 2026-11-28
 
 ### Corrigido

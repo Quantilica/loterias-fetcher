@@ -633,55 +633,63 @@ class LoteriasLakeConverter:
             # ``<modalidade>.parquet`` da particao. Escrever a modalidade inteira com
             # o primeiro JSON como ``src`` (como era) fazia a reconversao apos um
             # concurso novo ser pulada por sha256 e perdia as demais linhas.
-            for mod_slug, files in files_by_mod.items():
-                if mod_slug not in MODALIDADES:
-                    logger.warning(
-                        "LOTERIAS detalhe: modalidade %r desconhecida; %d arquivo(s) "
-                        "ignorado(s)",
-                        mod_slug,
-                        len(files),
+            # Uma conexao DuckDB por conversao (sessao de cada escritor), nao por
+            # membro: sao dezenas de ``write_member`` pequenos por modalidade.
+            with writer_rateio.session(), writer_ganhadores.session():
+                for mod_slug, files in files_by_mod.items():
+                    if mod_slug not in MODALIDADES:
+                        logger.warning(
+                            "LOTERIAS detalhe: modalidade %r desconhecida; "
+                            "%d arquivo(s) ignorado(s)",
+                            mod_slug,
+                            len(files),
+                        )
+                        continue
+                    partitions = {"modalidade": mod_slug}
+                    targets = (
+                        ("rateio", writer_rateio, RATEIO_SCHEMA, 0),
+                        (
+                            "ganhadores_municipio",
+                            writer_ganhadores,
+                            GANHADORES_SCHEMA,
+                            1,
+                        ),
                     )
-                    continue
-                partitions = {"modalidade": mod_slug}
-                targets = (
-                    ("rateio", writer_rateio, RATEIO_SCHEMA, 0),
-                    ("ganhadores_municipio", writer_ganhadores, GANHADORES_SCHEMA, 1),
-                )
-                for jf in sorted(files):
-                    pending = [
-                        t
-                        for t in targets
-                        if t[0] in target_datasets
-                        and not self._member_current(t[1], jf, mod_slug, res)
-                    ]
-                    if not pending:
-                        continue
-                    try:
-                        parsed = parse_json_detalhe(jf, mod_slug)
-                    except Exception as exc:
-                        res.errors.append(f"Erro em detalhe {jf.name}: {exc}")
-                        continue
-                    for ds_name, writer, schema, idx in pending:
-                        # Sem linhas (concurso sem ganhador por municipio, por exemplo)
-                        # o membro vai vazio, com o esquema: e ele que registra a
-                        # origem vigente e tira do grupo as linhas da versao anterior
-                        # do mesmo arquivo; sem ele o lake guardaria o membro antigo,
-                        # com a origem superada.
-                        rows = parsed[idx]
-                        try:
-                            written = writer.write_member(
-                                pl.DataFrame(rows, schema=schema, strict=False),
-                                jf,
-                                group_key=mod_slug,
-                                partitions=partitions,
-                            )
-                        except Exception as exc:
-                            res.errors.append(f"Erro em {ds_name} {jf.name}: {exc}")
+                    for jf in sorted(files):
+                        pending = [
+                            t
+                            for t in targets
+                            if t[0] in target_datasets
+                            and not self._member_current(t[1], jf, mod_slug, res)
+                        ]
+                        if not pending:
                             continue
-                        if written.status == "skipped":
-                            res.skipped += 1
-                        else:
-                            res.converted += 1
+                        try:
+                            parsed = parse_json_detalhe(jf, mod_slug)
+                        except Exception as exc:
+                            res.errors.append(f"Erro em detalhe {jf.name}: {exc}")
+                            continue
+                        for ds_name, writer, schema, idx in pending:
+                            # Sem linhas (concurso sem ganhador por municipio, por
+                            # exemplo) o membro vai vazio, com o esquema: e ele que
+                            # registra a origem vigente e tira do grupo as linhas
+                            # da versao anterior do mesmo arquivo; sem ele o lake
+                            # guardaria o membro antigo, com a origem superada.
+                            rows = parsed[idx]
+                            try:
+                                written = writer.write_member(
+                                    pl.DataFrame(rows, schema=schema, strict=False),
+                                    jf,
+                                    group_key=mod_slug,
+                                    partitions=partitions,
+                                )
+                            except Exception as exc:
+                                res.errors.append(f"Erro em {ds_name} {jf.name}: {exc}")
+                                continue
+                            if written.status == "skipped":
+                                res.skipped += 1
+                            else:
+                                res.converted += 1
 
         return res
 

@@ -31,7 +31,7 @@ dependencies = [
 [project.optional-dependencies]
 analysis = [
     "polars>=1.0.0",
-    "quantilica-analytics>=0.9.0",
+    "quantilica-analytics>=0.16.0",
     "fastexcel>=0.12.0",
 ]
 
