@@ -225,7 +225,9 @@ fetcher = LoteriasFetcherApp(
         cadencia="irregular",
     ),
     groups_dict=GROUPS,
-    aliases_dict=GROUP_ALIASES,
+    # O SDK pede ``dict[str, list[str]]``; ``resolve_groups`` expande a lista
+    # para o mesmo id canônico.
+    aliases_dict={k: [v] for k, v in GROUP_ALIASES.items()},
     list_datasets=list_datasets,
     path_builder=path_builder,
     default_output=Path("/data/loterias"),

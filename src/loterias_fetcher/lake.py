@@ -9,7 +9,7 @@ import re
 import unicodedata
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from xml.etree import ElementTree as ET
 
 try:
@@ -536,7 +536,9 @@ class LoteriasLakeConverter:
             concursos_dir = input_dir / "concursos"
             if concursos_dir.is_dir():
                 xlsx_files = list(concursos_dir.glob("*.xlsx"))
-                current_files = select_current(xlsx_files)
+                # ``select_current`` devolve o mesmo tipo que recebe; o TypeVar
+                # restrito a ``PurePath`` faz o pyright ler ``PurePath``.
+                current_files = cast("list[Path]", select_current(xlsx_files))
                 for raw_file in current_files:
                     # Stem is like 'megasena@20261101'
                     mod_slug = composite_file_key(raw_file).lower()
@@ -615,12 +617,15 @@ class LoteriasLakeConverter:
 
             # Group JSON files by modalidade
             # ``x.json.manifest.json`` é o manifesto lateral do acervo, não um JSON
-            json_files = select_current(
-                [
-                    f
-                    for f in detalhe_dir.glob("*.json")
-                    if not f.name.endswith(MANIFEST_SUFFIX)
-                ]
+            json_files = cast(
+                "list[Path]",
+                select_current(
+                    [
+                        f
+                        for f in detalhe_dir.glob("*.json")
+                        if not f.name.endswith(MANIFEST_SUFFIX)
+                    ]
+                ),
             )
             files_by_mod: dict[str, list[Path]] = {}
             for jf in json_files:
