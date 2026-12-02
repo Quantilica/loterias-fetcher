@@ -28,10 +28,11 @@ class DataRepository(BaseDataRepository):
         """Compute the local path for a dataset entry.
 
         For A7 sources (dynamic export without reliable HTTP metadata), the server
-        doesn't provide Last-Modified/ETag. Per ADR 2026-10-30 (F3: remote_only
-        + CAS sha256), we use the download date as the timestamp so that each
-        sync creates a new @YYYYMMDD version only when content actually changes
-        (download_with_manifest compares sha256 before atomic commit).
+        doesn't provide Last-Modified/ETag. With freshness decided by content
+        (remote_only + CAS sha256), we use the download date as the timestamp
+        so that each sync creates a new @YYYYMMDD version only when content
+        actually changes (download_with_manifest compares sha256 before atomic
+        commit).
         """
         group = entry.get("group", "concursos")
         ext = entry.get("ext", "xlsx")
