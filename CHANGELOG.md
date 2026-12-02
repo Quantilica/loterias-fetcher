@@ -5,6 +5,12 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Alterado
+
+- Piso do extra `quantilica-core[docs]` sobe de 0.19.0 para 0.23.0, o mesmo da dependência base.
+
 ## [0.4.1] - 2026-12-01
 
 ### Alterado

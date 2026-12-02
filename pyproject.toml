@@ -58,7 +58,7 @@ dev = [
     "pytest>=8.0.0",
     "pytest-cov",
     "quantilica-cli>=0.27.0",
-    "quantilica-core[docs]>=0.19.0",
+    "quantilica-core[docs]>=0.23.0",
     "typer>=0.15.0",
     "rich>=13.0.0",
 ]
