@@ -114,7 +114,10 @@ por_ano = (
     c.filter((pl.col("modalidade") == "megasena") & (pl.col("arrecadacao_total") > 0))
     .with_columns(pl.col("data_sorteio").str.to_date("%d/%m/%Y").dt.year().alias("ano"))
     .group_by("ano")
-    .agg((pl.col("arrecadacao_total").sum() / 1e6).alias("arrecadacao_mi"), pl.len().alias("concursos"))
+    .agg(
+        (pl.col("arrecadacao_total").sum() / 1e6).alias("arrecadacao_mi"),
+        pl.len().alias("concursos"),
+    )
     .sort("ano")
     .collect()
 )

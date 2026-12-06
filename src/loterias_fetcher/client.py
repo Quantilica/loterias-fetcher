@@ -173,6 +173,7 @@ class LoteriasClient:
             dataset_id="concursos",
             producer=SOURCE_ID,
             expected_format="xlsx",
+            modified_source="coleta",
         )
 
     def download_contest(
@@ -191,4 +192,5 @@ class LoteriasClient:
             dataset_id="detalhe",
             producer=SOURCE_ID,
             expected_format="json",
+            modified_source="coleta",
         )

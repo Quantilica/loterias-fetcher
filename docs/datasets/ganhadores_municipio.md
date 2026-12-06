@@ -100,7 +100,9 @@ Ganhadores por UF no último concurso de cada modalidade, sem o canal eletrônic
 ```python
 import polars as pl
 
-g = pl.scan_parquet("lake/loterias/ganhadores_municipio/**/*.parquet", hive_partitioning=True)
+g = pl.scan_parquet(
+    "lake/loterias/ganhadores_municipio/**/*.parquet", hive_partitioning=True
+)
 por_uf = (
     g.filter(pl.col("uf") != "--")
     .group_by("modalidade", "uf")

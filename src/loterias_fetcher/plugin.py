@@ -56,6 +56,10 @@ class LoteriasFetcherApp(FetcherApp):
     ``HostPolicy`` de :mod:`loterias_fetcher.client`) valem para o conjunto.
     """
 
+    # A API da Caixa não manda ``Last-Modified`` nem ``ETag``: o sidecar registra
+    # que a data de origem é a da coleta, e não uma data desconhecida.
+    default_modified_source = "coleta"
+
     @staticmethod
     def _limit_workers(
         client: HttpClient, entries: list[dict[str, Any]], workers: int
