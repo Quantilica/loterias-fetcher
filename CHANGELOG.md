@@ -7,13 +7,15 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não lançado]
 
+## [0.5.0] - 2026-12-06
+
 ### Adicionado
 
 - O sidecar de cada arquivo passa a registrar `source_meta.modified_source = "coleta"`: a API da Caixa não manda `Last-Modified` nem `ETag`, e assim a ausência de data deixa de parecer "não sabemos". Vale para o `sync` (exige um `quantilica-cli` com `FetcherApp.default_modified_source`; com um mais antigo o atributo é ignorado) e para os downloads diretos do cliente, que passam `modified_source="coleta"` e por isso pedem `quantilica-core>=0.29.0`.
 
 ### Alterado
 
-- Piso do extra `quantilica-core[docs]` sobe de 0.19.0 para 0.23.0, o mesmo da dependência base.
+- Piso de `quantilica-core` (dependência base e extra `docs`) sobe para 0.29.0, que aceita `modified_source` em `download_with_manifest`.
 
 ## [0.4.1] - 2026-12-01
 
