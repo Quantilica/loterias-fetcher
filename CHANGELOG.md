@@ -7,6 +7,10 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não lançado]
 
+### Adicionado
+
+- Teste da política de frescor declarada e do carimbo do nome do bruto.
+
 ## [0.5.0] - 2026-12-06
 
 ### Adicionado
