@@ -1,0 +1,45 @@
+# Contrato de colunas do dataset loterias/rateio.
+#
+# O conversor lê o JSON de detalhe do concurso (listaRateioPremio) e monta cada linha
+# com colunas de nome próprio; o contrato dá a elas o nome final e o tipo.
+
+[dataset]
+id = "rateio"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "concurso"
+nome_na_fonte = ["numero", "concurso"]
+tipo = "int32"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Número do concurso da modalidade (a Loteria Federal usa o número da extração)."
+
+[[coluna]]
+nome = "faixa"
+nome_na_fonte = ["faixa", "ordem"]
+tipo = "int32"
+chave_cruzamento = true
+descricao = "Número da faixa de premiação dentro do concurso, na ordem em que a fonte a publica (1 é a faixa principal)."
+
+[[coluna]]
+nome = "descricao_faixa"
+nome_na_fonte = ["descricaoFaixa"]
+tipo = "string"
+descricao = "Nome da faixa de premiação, como a fonte publica (por exemplo, 6 acertos, Mês da Sorte ou 1º (14 acertos))."
+
+[[coluna]]
+nome = "quantidade_ganhadores"
+nome_na_fonte = ["numeroDeGanhadores", "ganhadores"]
+tipo = "int32"
+unidade = "ganhadores"
+descricao = "Número de apostas ganhadoras da faixa; zero quando ninguém acertou, e nulo se a fonte não informa."
+
+[[coluna]]
+nome = "valor_premio"
+nome_na_fonte = ["valorPremio"]
+tipo = "decimal(18,2)"
+separador_decimal = "."
+unidade = "R$"
+descricao = "Valor do prêmio pago a cada aposta ganhadora da faixa, em reais, com duas casas decimais."

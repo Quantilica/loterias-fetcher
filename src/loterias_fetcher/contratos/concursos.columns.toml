@@ -1,0 +1,64 @@
+# Contrato de colunas do dataset loterias/concursos.
+#
+# O conversor lê a planilha da modalidade e monta cada linha com colunas de nome
+# próprio (concurso, data_sorteio, dezenas, arrecadacao_total, acumulado,
+# valor_acumulado, estimativa_premio); o contrato dá a elas o nome final e o tipo.
+# Por isso nome_na_fonte lista o cabeçalho da planilha e também esse nome interno.
+
+[dataset]
+id = "concursos"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "concurso"
+nome_na_fonte = ["Concurso", "Extração"]
+tipo = "int32"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Número do concurso da modalidade; na Loteria Federal é o número da extração, que a planilha publica na coluna Extração."
+
+[[coluna]]
+nome = "data_sorteio"
+nome_na_fonte = ["Data Sorteio", "Data do Sorteio", "Data de apuração"]
+tipo = "date"
+formato = "dmy"
+descricao = "Data do sorteio (na Loteca, a data de apuração do concurso), publicada pela fonte como texto dd/mm/aaaa."
+
+[[coluna]]
+nome = "dezenas"
+nome_na_fonte = ["Bola1", "Coluna 1", "dezenas"]
+tipo = "string"
+descricao = "Dezenas sorteadas, na ordem das colunas da planilha, com dois dígitos e separadas por vírgula e espaço (04, 05, 30, 33, 41, 52); nula na Loteria Federal e na Loteca, que não têm colunas de bolas. Na Dupla Sena traz os dois sorteios na mesma lista, e no Super Sete o dígito de cada coluna do volante."
+
+[[coluna]]
+nome = "valor_arrecadacao_total"
+nome_na_fonte = ["Arrecadação Total", "Arrecadacao Total"]
+tipo = "decimal(18,2)"
+separador_decimal = ","
+unidade = "R$"
+descricao = "Arrecadação do concurso, em reais, com duas casas decimais; a fonte publica R$0,00 nos primeiros concursos de várias modalidades, e a coluna é nula na Loteria Federal, que não a tem."
+
+[[coluna]]
+nome = "acumulou"
+nome_na_fonte = ["Acumulado", "Acumulado 7 acertos", "Acumulado 6 acertos", "Acumulado 6 acertos sorteio 1", "Acumulado 6 acertos + 2 Trevos", "Acumulado 14 Acertos"]
+tipo = "bool"
+verdadeiro = ["Sim", "S", "true", "1"]
+falso = ["Não", "Nao", "N", "false", "0"]
+descricao = "Verdadeiro quando a coluna Acumulado da faixa principal vale Sim; só tem sentido no Dia de Sorte, na Dupla Sena, na Loteca e na +Milionária, em que a fonte publica Sim ou Não. Nas demais modalidades a fonte traz o valor acumulado em reais nessa coluna e o conversor grava sempre falso."
+
+[[coluna]]
+nome = "valor_acumulado"
+nome_na_fonte = ["valor_acumulado"]
+tipo = "decimal(18,2)"
+separador_decimal = ","
+unidade = "R$"
+descricao = "Reservada para o valor acumulado do prêmio principal; o conversor não a preenche e ela é nula em todas as linhas."
+
+[[coluna]]
+nome = "valor_estimativa_premio"
+nome_na_fonte = ["Estimativa Prêmio", "Estimativa Premio"]
+tipo = "decimal(18,2)"
+separador_decimal = ","
+unidade = "R$"
+descricao = "Estimativa de prêmio informada pela fonte, em reais, com duas casas decimais; nula na Loteria Federal, que não a tem."

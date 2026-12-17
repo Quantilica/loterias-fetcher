@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import zipfile
+from decimal import Decimal
 from pathlib import Path
 
 import polars as pl
@@ -213,8 +214,10 @@ def test_xlsx_com_celula_numerica_malformada_nao_perde_linhas(
     rows = _rows(tmp_path / "lake" / "loterias" / "concursos")
     assert rows.height == n_ref  # nenhuma linha perdida
     by_concurso = {r["concurso"]: r for r in rows.iter_rows(named=True)}
-    assert by_concurso[1001]["arrecadacao_total"] == 1234.56  # "1.234,56" lido como BR
-    assert by_concurso[1002]["arrecadacao_total"] is None  # vazio -> nulo
+    assert by_concurso[1001]["valor_arrecadacao_total"] == Decimal(
+        "1234.56"
+    )  # "1.234,56" lido como BR
+    assert by_concurso[1002]["valor_arrecadacao_total"] is None  # vazio -> nulo
 
 
 def test_leitura_como_texto_preserva_celulas_e_cabecalho(tmp_path: Path) -> None:

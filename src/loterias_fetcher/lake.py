@@ -1,4 +1,13 @@
-"""Universal Hive Parquet Lake converter for loterias-fetcher."""
+"""Universal Hive Parquet Lake converter for loterias-fetcher.
+
+The Parquet is typed (``quantilica.schema_version`` 2). Each dataset (``concursos``,
+``rateio``, ``ganhadores_municipio``) has a column contract, packaged as
+``contratos/<dataset_id>.columns.toml`` and read by :func:`contrato`. The XLSX and
+JSON readers build each row with columns of their own (``concurso``,
+``arrecadacao_total``...); the contract gives them the final names and types: the
+``DD/MM/AAAA`` date becomes a ``date``, the reais become ``decimal(18,2)``, the
+counts ``int32``. A column the contract does not declare is an error.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +17,8 @@ import posixpath
 import re
 import unicodedata
 import zipfile
+from functools import cache
+from importlib import resources
 from pathlib import Path
 from typing import Any, cast
 from xml.etree import ElementTree as ET
@@ -15,7 +26,9 @@ from xml.etree import ElementTree as ET
 try:
     import polars as pl
     from quantilica.analytics.lake import ConvertResult, LakeWriter
+    from quantilica.analytics.schema import DataContract
     from quantilica.core.lake import (
+        SCHEMA_VERSION,
         DatasetDescriptor,
         composite_file_key,
         partition_types_for,
@@ -28,12 +41,41 @@ except ImportError as exc:
         "--index https://index.quantilica.com/simple/"
     ) from exc
 
+from loterias_fetcher import __version__
 from loterias_fetcher.constants import MODALIDADES
 
 logger = logging.getLogger(__name__)
 
 SOURCE_ID = "loterias"
 DATASETS = ["concursos", "rateio", "ganhadores_municipio"]
+
+CONTRACTS_PACKAGE = "loterias_fetcher"
+CONTRACTS_DIR = "contratos"
+CONTRACT_SUFFIX = ".columns.toml"
+
+
+@cache
+def contrato(dataset_id: str) -> DataContract:
+    """Return the packaged column contract of ``dataset_id`` (cached).
+
+    The contract is ``contratos/<dataset_id>.columns.toml`` inside the package,
+    read through :mod:`importlib.resources` so it also works from a wheel.
+
+    Raises:
+        FileNotFoundError: The dataset has no packaged contract.
+        ContratoInvalido: The contract breaks the rules of a typed contract.
+    """
+    resource = (
+        resources.files(CONTRACTS_PACKAGE)
+        / CONTRACTS_DIR
+        / f"{dataset_id}{CONTRACT_SUFFIX}"
+    )
+    if not resource.is_file():
+        raise FileNotFoundError(
+            f"sem contrato de colunas empacotado para {dataset_id!r}"
+        )
+    return DataContract.from_toml(resource.read_text(encoding="utf-8"))
+
 
 MANIFEST_SUFFIX = ".manifest.json"
 """Sufixo do manifesto lateral que acompanha cada arquivo bruto no acervo."""
@@ -482,6 +524,17 @@ def parse_json_detalhe(
     return rateio_rows, ganhadores_rows
 
 
+def _one_line(exc: BaseException, limit: int = 1500) -> str:
+    """The error message on one line, so a cast failure keeps its column and examples.
+
+    The writer's message for a failed cast lists the columns on the lines after the
+    first; keeping only the first would hide which column broke.
+    """
+    parts = [line.strip() for line in str(exc).splitlines() if line.strip()]
+    text = " ".join(parts) if parts else repr(exc)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 class LoteriasLakeConverter:
     """Universal Hive Lake converter for loterias-fetcher."""
 
@@ -530,6 +583,7 @@ class LoteriasLakeConverter:
                     alias="concursos",
                     partition_keys=["modalidade"],
                     partition_types=partition_types_for(["modalidade"]),
+                    schema_version=SCHEMA_VERSION,
                 ),
                 force=force,
             )
@@ -551,7 +605,9 @@ class LoteriasLakeConverter:
                         continue
                     try:
                         if not force and writer_concursos.is_current(
-                            raw_file, partitions={"modalidade": mod_slug}
+                            raw_file,
+                            partitions={"modalidade": mod_slug},
+                            contract=contrato("concursos"),
                         ):
                             res.skipped += 1
                             continue
@@ -577,14 +633,19 @@ class LoteriasLakeConverter:
                                 total,
                                 detail,
                             )
+                        # ``modalidade`` e a chave de particao: fica no caminho.
                         writer_concursos.write_polars(
-                            df,
+                            df.drop("modalidade"),
                             raw_file,
                             partitions={"modalidade": mod_slug},
+                            contract=contrato("concursos"),
+                            converter=f"loterias-fetcher {__version__}",
                         )
                         res.converted += 1
                     except Exception as exc:
-                        res.errors.append(f"Erro em concursos {raw_file.name}: {exc}")
+                        res.errors.append(
+                            f"Erro em concursos {raw_file.name}: {_one_line(exc)}"
+                        )
 
         # 2. Datasets 'rateio' and 'ganhadores_municipio' from JSON files
         detalhe_dir = input_dir / "detalhe"
@@ -600,6 +661,7 @@ class LoteriasLakeConverter:
                     alias="rateio",
                     partition_keys=["modalidade"],
                     partition_types=partition_types_for(["modalidade"]),
+                    schema_version=SCHEMA_VERSION,
                 ),
                 force=force,
             )
@@ -611,6 +673,7 @@ class LoteriasLakeConverter:
                     alias="ganhadores_municipio",
                     partition_keys=["modalidade"],
                     partition_types=partition_types_for(["modalidade"]),
+                    schema_version=SCHEMA_VERSION,
                 ),
                 force=force,
             )
@@ -665,7 +728,7 @@ class LoteriasLakeConverter:
                             t
                             for t in targets
                             if t[0] in target_datasets
-                            and not self._member_current(t[1], jf, mod_slug, res)
+                            and not self._member_current(t[1], t[0], jf, mod_slug, res)
                         ]
                         if not pending:
                             continue
@@ -682,14 +745,19 @@ class LoteriasLakeConverter:
                             # guardaria o membro antigo, com a origem superada.
                             rows = parsed[idx]
                             try:
+                                frame = pl.DataFrame(rows, schema=schema, strict=False)
                                 written = writer.write_member(
-                                    pl.DataFrame(rows, schema=schema, strict=False),
+                                    frame.drop("modalidade"),
                                     jf,
                                     group_key=mod_slug,
                                     partitions=partitions,
+                                    contract=contrato(ds_name),
+                                    converter=f"loterias-fetcher {__version__}",
                                 )
                             except Exception as exc:
-                                res.errors.append(f"Erro em {ds_name} {jf.name}: {exc}")
+                                res.errors.append(
+                                    f"Erro em {ds_name} {jf.name}: {_one_line(exc)}"
+                                )
                                 continue
                             if written.status == "skipped":
                                 res.skipped += 1
@@ -700,11 +768,19 @@ class LoteriasLakeConverter:
 
     @staticmethod
     def _member_current(
-        writer: LakeWriter, jf: Path, mod_slug: str, res: ConvertResult
+        writer: LakeWriter,
+        ds_name: str,
+        jf: Path,
+        mod_slug: str,
+        res: ConvertResult,
     ) -> bool:
         """Conta ``skipped`` quando o JSON ja e membro do agrupado com o mesmo sha."""
         if writer.is_current_member(
-            jf, group_key=mod_slug, partitions={"modalidade": mod_slug}
+            jf,
+            group_key=mod_slug,
+            partitions={"modalidade": mod_slug},
+            contract=contrato(ds_name),
+            contract_version=contrato(ds_name).version,
         ):
             res.skipped += 1
             return True

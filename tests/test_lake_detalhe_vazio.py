@@ -75,7 +75,8 @@ def test_concurso_sem_ganhador_substitui_o_membro_anterior(tmp_path: Path) -> No
         assert not check_dataset(lake / SOURCE / ds)
     vazio = pl.read_parquet(_parquet(lake, "ganhadores_municipio"))
     assert vazio.height == 0
-    assert vazio.schema["ganhadores"] == pl.Int64 and "municipio" in vazio.columns
+    assert vazio.schema["quantidade_ganhadores"] == pl.Int32
+    assert "nome_municipio" in vazio.columns
     assert pl.read_parquet(_parquet(lake, "rateio"))["concurso"].unique().to_list() == [
         3001
     ]

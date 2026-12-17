@@ -1,0 +1,42 @@
+# Contrato de colunas do dataset loterias/ganhadores_municipio.
+#
+# O conversor lê o JSON de detalhe do concurso (listaMunicipioUFGanhadores) e monta cada
+# linha com colunas de nome próprio; o contrato dá a elas o nome final e o tipo.
+
+[dataset]
+id = "ganhadores_municipio"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "concurso"
+nome_na_fonte = ["numero", "concurso"]
+tipo = "int32"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Número do concurso da modalidade (a Loteria Federal usa o número da extração)."
+
+[[coluna]]
+nome = "posicao"
+nome_na_fonte = ["posicao"]
+tipo = "int32"
+descricao = "Posição do município na lista de ganhadores do concurso, como a fonte publica."
+
+[[coluna]]
+nome = "nome_municipio"
+nome_na_fonte = ["municipio"]
+tipo = "string"
+descricao = "Nome do município do ganhador, como a fonte publica (em maiúsculas e sem acento); os ganhadores de canal eletrônico aparecem com o nome CANAL ELETRONICO."
+
+[[coluna]]
+nome = "sigla_uf"
+nome_na_fonte = ["uf"]
+tipo = "string"
+descricao = "Sigla da UF do município do ganhador, em maiúsculas; a fonte usa -- para o canal eletrônico, que não tem UF."
+
+[[coluna]]
+nome = "quantidade_ganhadores"
+nome_na_fonte = ["ganhadores", "numeroDeGanhadores"]
+tipo = "int32"
+unidade = "ganhadores"
+descricao = "Número de apostas ganhadoras do município no concurso."

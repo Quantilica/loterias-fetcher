@@ -118,7 +118,7 @@ def test_federal_com_extracao_e_sem_bolas_converte_com_dezenas_vazias(
     res = converter.convert(raw, lk, datasets=["concursos"])
     assert res.errors == [] and res.converted == 1
     df = _parquets(lk, "concursos")
-    assert df["concurso"].to_list() == [6100] and df["dezenas"].to_list() == [""]
+    assert df["concurso"].to_list() == [6100] and df["dezenas"].to_list() == [None]
 
 
 def test_erro_de_um_arquivo_nao_derruba_os_demais(tmp_path: Path) -> None:
@@ -243,9 +243,11 @@ def test_detalhe_com_nulos_chega_ao_parquet_como_nulo(tmp_path: Path) -> None:
     res = converter.convert(raw, lk, datasets=["rateio", "ganhadores_municipio"])
     assert res.errors == []
     rateio = _parquets(lk, "rateio")
-    assert rateio["ganhadores"].to_list() == [None]
+    assert rateio["quantidade_ganhadores"].to_list() == [None]
     assert rateio["valor_premio"].to_list() == [None]
-    assert _parquets(lk, "ganhadores_municipio")["ganhadores"].to_list() == [None]
+    assert _parquets(lk, "ganhadores_municipio")["quantidade_ganhadores"].to_list() == [
+        None
+    ]
 
 
 # --- entrada ausente ---------------------------------------------------------
