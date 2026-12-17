@@ -29,3 +29,5 @@ O fetcher guarda cada versão baixada com a data de coleta no nome (`<arquivo>@A
 | 2018-05 | Dia de Sorte começa (primeiro concurso em 2018-05-19) | todos |
 | 2020-10 | Super Sete começa (primeiro concurso em 2020-10-02) | todos |
 | 2022-05 | +Milionária começa (primeiro concurso em 2022-05-28) | todos |
+
+As colunas chegam ao lake tipadas, com nomes descritivos em português: a data do sorteio como `date`, os valores em reais como `decimal(18,2)`, as contagens como inteiros e o indicador de acumulado como lógico. O dicionário de cada coluna (nome na fonte, tipo, descrição e unidade) está na tabela Variáveis de cada página e deriva do contrato de colunas do fetcher.

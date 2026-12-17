@@ -16,7 +16,7 @@ dataset:
   unidades_de_medida:
     concurso: número do concurso
     faixa: ordem da faixa de premiação
-    ganhadores: ganhadores, como informado pela fonte
+    quantidade_ganhadores: ganhadores, como informado pela fonte
     valor_premio: R$
   dados_pessoais: nenhum
   eras: []
@@ -49,7 +49,7 @@ Para cada concurso, as faixas de premiação (por exemplo, "6 acertos", "5 acert
 | Partições | `modalidade` |
 | Chave | `modalidade`, `concurso`, `faixa` |
 | Colunas | 6 |
-| Unidades de medida | `concurso`: número do concurso; `faixa`: ordem da faixa de premiação; `ganhadores`: ganhadores, como informado pela fonte; `valor_premio`: R$ |
+| Unidades de medida | `concurso`: número do concurso; `faixa`: ordem da faixa de premiação; `quantidade_ganhadores`: ganhadores, como informado pela fonte; `valor_premio`: R$ |
 | Dados pessoais | nenhum |
 | Eras | nenhuma |
 | Revisado em | 2026-11-09 |
@@ -71,27 +71,27 @@ Para cada concurso, as faixas de premiação (por exemplo, "6 acertos", "5 acert
 
 | Coluna no lake | Na fonte | Tipo | Descrição | Unidade / códigos | Período |
 |---|---|---|---|---|---|
-| `concurso` | `numero` (ou `concurso`) | inteiro | Número do concurso | — | todo |
-| `faixa` | `faixa` (ou `ordem`) | inteiro | Ordem da faixa de premiação, a partir de 1 | — | todo |
-| `descricao_faixa` | `descricaoFaixa` | texto | Descrição da faixa, como a fonte publica | — | todo |
-| `ganhadores` | `numeroDeGanhadores` | inteiro | Número de ganhadores da faixa; zero quando a faixa não teve ganhador, nulo quando a fonte não informou | ganhadores | todo |
-| `valor_premio` | `valorPremio` | decimal | Valor do prêmio de cada ganhador da faixa; zero quando a faixa não teve ganhador, nulo quando a fonte não informou | R$ | todo |
-| `_origem` | — (gerada) | texto | Chave do arquivo bruto de onde a linha veio (na amostra, o nome da modalidade) | — | todo |
-| `modalidade` | — (nome do arquivo) | texto | Modalidade em minúsculas | ver [concursos](concursos.md) | todo |
+| `concurso` | `numero` / `concurso` | inteiro | Número do concurso da modalidade (a Loteria Federal usa o número da extração). | — | — |
+| `faixa` | `faixa` / `ordem` | inteiro | Número da faixa de premiação dentro do concurso, na ordem em que a fonte a publica (1 é a faixa principal). | — | — |
+| `descricao_faixa` | `descricaoFaixa` | texto | Nome da faixa de premiação, como a fonte publica (por exemplo, 6 acertos, Mês da Sorte ou 1º (14 acertos)). | — | — |
+| `quantidade_ganhadores` | `numeroDeGanhadores` / `ganhadores` | inteiro | Número de apostas ganhadoras da faixa; zero quando ninguém acertou, e nulo se a fonte não informa. | ganhadores | — |
+| `valor_premio` | `valorPremio` | decimal | Valor do prêmio pago a cada aposta ganhadora da faixa, em reais, com duas casas decimais. | R$ | — |
 
 ## No lake
 
-- Dataset `loterias/rateio`, particionado por `modalidade`; um Parquet por modalidade, com as linhas de cada arquivo bruto de origem (`_origem`).
+- Dataset `loterias/rateio`, particionado por `modalidade` (a partição não é coluna do Parquet); um Parquet por modalidade, com as linhas de cada arquivo bruto de origem (`_origem`).
+- O Parquet é tipado e os nomes e tipos das colunas vêm do contrato de colunas do fetcher (`contratos/rateio.columns.toml`): `concurso`, `faixa` e `quantidade_ganhadores` são `int32` e `valor_premio` é `decimal(18,2)`. Um valor que não converte (por exemplo, um prêmio com mais de duas casas decimais) faz o arquivo falhar.
 - O conversor lê a lista `listaRateioPremio` do JSON. Todo o resto do JSON fica de fora: data, dezenas, valores acumulados, arrecadação, local do sorteio e próximo concurso.
-- Valores ausentes no JSON viram nulo (`faixa`, `descricao_faixa`, `ganhadores`, `valor_premio`); zero só quando a fonte informa zero.
+- Valores ausentes no JSON viram nulo (`faixa`, `descricao_faixa`, `quantidade_ganhadores`, `valor_premio`); zero só quando a fonte informa zero.
 - Um JSON ilegível ou sem número de concurso é contado como erro e não gera linhas.
 - Para cada modalidade, o conversor usa só a versão mais recente entre os arquivos de mesmo nome base; por isso os JSONs diários mais antigos não entram no lake.
+- Nomes das versões anteriores do lake: `ganhadores` → `quantidade_ganhadores`; os inteiros eram `int64` e `valor_premio` era `double`.
 
 ## Cuidados de uso
 
 - **Cobertura mínima.** O lake tem só o último concurso de cada modalidade na data da coleta. Para a série histórica de rateio, é preciso rodar o `backfill`; sem ele, não use este dataset para tendências.
-- **Zero não é ausência.** Uma faixa sem ganhadores tem `ganhadores` e `valor_premio` iguais a zero; quando o campo falta no JSON, o conversor grava nulo.
-- **O valor é por ganhador**, não o total da faixa. O total é `ganhadores * valor_premio`.
+- **Zero não é ausência.** Uma faixa sem ganhadores tem `quantidade_ganhadores` e `valor_premio` iguais a zero; quando o campo falta no JSON, o conversor grava nulo.
+- **O valor é por ganhador**, não o total da faixa. O total é `quantidade_ganhadores * valor_premio`.
 - **Federal:** as "faixas" são os cinco prêmios da extração, rotulados "N acertos" pela fonte.
 - **Valores brutos de imposto.** A fonte não informa se os valores são antes ou depois do imposto de renda sobre prêmios; a planilha de Super Sete avisa que os valores do link "Locais da Sorte" são brutos, sem desconto.
 
@@ -104,8 +104,8 @@ import polars as pl
 
 r = pl.scan_parquet("lake/loterias/rateio/**/*.parquet", hive_partitioning=True)
 total_por_faixa = (
-    r.with_columns((pl.col("ganhadores") * pl.col("valor_premio")).alias("total"))
-    .select("modalidade", "concurso", "faixa", "descricao_faixa", "ganhadores", "total")
+    r.with_columns((pl.col("quantidade_ganhadores") * pl.col("valor_premio")).alias("total"))
+    .select("modalidade", "concurso", "faixa", "descricao_faixa", "quantidade_ganhadores", "total")
     .sort("modalidade", "faixa")
     .collect()
 )

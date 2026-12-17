@@ -1,7 +1,7 @@
 {
   "fonte": "loterias",
   "dataset": "rateio",
-  "gerado_em": "2026-11-09T13:56:45+00:00",
+  "gerado_em": "2026-12-17T10:47:06+00:00",
   "particoes": [
     "modalidade"
   ],
@@ -9,13 +9,13 @@
     {
       "nome": "concurso",
       "tipos": [
-        "int64"
+        "int32"
       ]
     },
     {
       "nome": "faixa",
       "tipos": [
-        "int64"
+        "int32"
       ]
     },
     {
@@ -25,15 +25,15 @@
       ]
     },
     {
-      "nome": "ganhadores",
+      "nome": "quantidade_ganhadores",
       "tipos": [
-        "int64"
+        "int32"
       ]
     },
     {
       "nome": "valor_premio",
       "tipos": [
-        "double"
+        "decimal128(18, 2)"
       ]
     },
     {

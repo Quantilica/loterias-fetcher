@@ -1,7 +1,7 @@
 {
   "fonte": "loterias",
   "dataset": "concursos",
-  "gerado_em": "2026-11-10T00:53:59+00:00",
+  "gerado_em": "2026-12-17T10:47:06+00:00",
   "particoes": [
     "modalidade"
   ],
@@ -9,30 +9,29 @@
     {
       "nome": "concurso",
       "tipos": [
-        "int64"
+        "int32"
       ]
     },
     {
       "nome": "data_sorteio",
       "tipos": [
-        "large_string"
+        "date32[day]"
       ]
     },
     {
       "nome": "dezenas",
       "tipos": [
-        "large_string"
+        "string"
       ]
     },
     {
-      "nome": "arrecadacao_total",
+      "nome": "valor_arrecadacao_total",
       "tipos": [
-        "double",
-        "null"
+        "decimal128(18, 2)"
       ]
     },
     {
-      "nome": "acumulado",
+      "nome": "acumulou",
       "tipos": [
         "bool"
       ]
@@ -40,14 +39,13 @@
     {
       "nome": "valor_acumulado",
       "tipos": [
-        "null"
+        "decimal128(18, 2)"
       ]
     },
     {
-      "nome": "estimativa_premio",
+      "nome": "valor_estimativa_premio",
       "tipos": [
-        "double",
-        "null"
+        "decimal128(18, 2)"
       ]
     }
   ],

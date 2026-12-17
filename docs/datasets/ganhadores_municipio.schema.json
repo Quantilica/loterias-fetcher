@@ -1,7 +1,7 @@
 {
   "fonte": "loterias",
   "dataset": "ganhadores_municipio",
-  "gerado_em": "2026-11-09T13:56:45+00:00",
+  "gerado_em": "2026-12-17T10:47:06+00:00",
   "particoes": [
     "modalidade"
   ],
@@ -9,31 +9,31 @@
     {
       "nome": "concurso",
       "tipos": [
-        "int64"
+        "int32"
       ]
     },
     {
       "nome": "posicao",
       "tipos": [
-        "int64"
+        "int32"
       ]
     },
     {
-      "nome": "municipio",
+      "nome": "nome_municipio",
       "tipos": [
         "string"
       ]
     },
     {
-      "nome": "uf",
+      "nome": "sigla_uf",
       "tipos": [
         "string"
       ]
     },
     {
-      "nome": "ganhadores",
+      "nome": "quantidade_ganhadores",
       "tipos": [
-        "int64"
+        "int32"
       ]
     },
     {

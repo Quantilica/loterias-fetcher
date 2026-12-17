@@ -10,6 +10,15 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 ### Adicionado
 
 - Teste da política de frescor declarada e do carimbo do nome do bruto.
+- **Contrato de colunas por dataset** (`src/loterias_fetcher/contratos/<dataset_id>.columns.toml`, empacotado com o fetcher e lido por `loterias_fetcher.lake.contrato()`): nome final, nome na fonte, tipo, formato, descrição e unidade de cada coluna de `concursos`, `rateio` e `ganhadores_municipio`. A tabela Variáveis das páginas em `docs/datasets/` passa a derivar dele.
+
+### Alterado
+
+- **BREAKING (para quem lê o lake): o Parquet passa a ser tipado e os nomes de várias colunas mudam** (`contract_version` 2, `quantilica.schema_version` 2). `data_sorteio` vira `date` (era texto `dd/mm/aaaa`), os valores em reais viram `decimal(18,2)` (eram `double`) e os inteiros viram `int32` (eram `int64`). Renomeadas: `arrecadacao_total` → `valor_arrecadacao_total`, `estimativa_premio` → `valor_estimativa_premio`, `acumulado` → `acumulou` (em `concursos`); `ganhadores` → `quantidade_ganhadores` (em `rateio` e `ganhadores_municipio`); `municipio` → `nome_municipio` e `uf` → `sigla_uf` (em `ganhadores_municipio`). `concurso`, `dezenas`, `valor_acumulado`, `faixa`, `descricao_faixa`, `valor_premio` e `posicao` mantêm o nome. Um lake gerado por versões anteriores precisa ser reconstruído (`convert --force` não basta: misturaria colunas antigas e novas).
+- `dezenas` vazia (Loteria Federal e Loteca) passa de texto vazio a nulo, e `valor_acumulado`, que o conversor nunca preenche, deixa de ter o tipo `null` e passa a `decimal(18,2)` nulo.
+- Uma data de sorteio fora do formato `dd/mm/aaaa`, ou um prêmio com mais de duas casas decimais, passa a ser falha de conversão (derruba o arquivo acima de 0,1% das linhas; abaixo disso vira nulo e é contado em `quantilica.cast_nulls`).
+- O extra `analysis` passa a depender de um `quantilica-analytics` (e de um `quantilica-core`) com contrato de colunas tipado (`DataContract.from_toml`, `SCHEMA_VERSION`); os pisos de versão são fixados na release.
+- A mensagem de erro de conversão de um arquivo passa a ficar em uma linha, com a coluna que falhou e os exemplos do motor.
 
 ## [0.5.0] - 2026-12-06
 

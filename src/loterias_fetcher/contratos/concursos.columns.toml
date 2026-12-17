@@ -4,6 +4,8 @@
 # próprio (concurso, data_sorteio, dezenas, arrecadacao_total, acumulado,
 # valor_acumulado, estimativa_premio); o contrato dá a elas o nome final e o tipo.
 # Por isso nome_na_fonte lista o cabeçalho da planilha e também esse nome interno.
+# Os reais da planilha ("R$1.234,56") já chegam ao contrato como número, com ponto
+# decimal: é isso que separador_decimal declara.
 
 [dataset]
 id = "concursos"
@@ -35,7 +37,7 @@ descricao = "Dezenas sorteadas, na ordem das colunas da planilha, com dois dígi
 nome = "valor_arrecadacao_total"
 nome_na_fonte = ["Arrecadação Total", "Arrecadacao Total"]
 tipo = "decimal(18,2)"
-separador_decimal = ","
+separador_decimal = "."
 unidade = "R$"
 descricao = "Arrecadação do concurso, em reais, com duas casas decimais; a fonte publica R$0,00 nos primeiros concursos de várias modalidades, e a coluna é nula na Loteria Federal, que não a tem."
 
@@ -51,7 +53,7 @@ descricao = "Verdadeiro quando a coluna Acumulado da faixa principal vale Sim; s
 nome = "valor_acumulado"
 nome_na_fonte = ["valor_acumulado"]
 tipo = "decimal(18,2)"
-separador_decimal = ","
+separador_decimal = "."
 unidade = "R$"
 descricao = "Reservada para o valor acumulado do prêmio principal; o conversor não a preenche e ela é nula em todas as linhas."
 
@@ -59,6 +61,6 @@ descricao = "Reservada para o valor acumulado do prêmio principal; o conversor 
 nome = "valor_estimativa_premio"
 nome_na_fonte = ["Estimativa Prêmio", "Estimativa Premio"]
 tipo = "decimal(18,2)"
-separador_decimal = ","
+separador_decimal = "."
 unidade = "R$"
 descricao = "Estimativa de prêmio informada pela fonte, em reais, com duas casas decimais; nula na Loteria Federal, que não a tem."
