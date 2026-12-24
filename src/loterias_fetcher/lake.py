@@ -17,8 +17,6 @@ import posixpath
 import re
 import unicodedata
 import zipfile
-from functools import cache
-from importlib import resources
 from pathlib import Path
 from typing import Any, cast
 from xml.etree import ElementTree as ET
@@ -26,6 +24,7 @@ from xml.etree import ElementTree as ET
 try:
     import polars as pl
     from quantilica.analytics.lake import ConvertResult, LakeWriter
+    from quantilica.analytics.lake_comum import load_packaged_contract, one_line
     from quantilica.analytics.schema import DataContract
     from quantilica.core.lake import (
         SCHEMA_VERSION,
@@ -50,31 +49,18 @@ SOURCE_ID = "loterias"
 DATASETS = ["concursos", "rateio", "ganhadores_municipio"]
 
 CONTRACTS_PACKAGE = "loterias_fetcher"
-CONTRACTS_DIR = "contratos"
-CONTRACT_SUFFIX = ".columns.toml"
 
 
-@cache
 def contrato(dataset_id: str) -> DataContract:
     """Return the packaged column contract of ``dataset_id`` (cached).
 
-    The contract is ``contratos/<dataset_id>.columns.toml`` inside the package,
-    read through :mod:`importlib.resources` so it also works from a wheel.
+    The contract is ``contratos/<dataset_id>.columns.toml`` inside the package.
 
     Raises:
         FileNotFoundError: The dataset has no packaged contract.
         ContratoInvalido: The contract breaks the rules of a typed contract.
     """
-    resource = (
-        resources.files(CONTRACTS_PACKAGE)
-        / CONTRACTS_DIR
-        / f"{dataset_id}{CONTRACT_SUFFIX}"
-    )
-    if not resource.is_file():
-        raise FileNotFoundError(
-            f"sem contrato de colunas empacotado para {dataset_id!r}"
-        )
-    return DataContract.from_toml(resource.read_text(encoding="utf-8"))
+    return load_packaged_contract(CONTRACTS_PACKAGE, dataset_id)
 
 
 MANIFEST_SUFFIX = ".manifest.json"
@@ -524,17 +510,6 @@ def parse_json_detalhe(
     return rateio_rows, ganhadores_rows
 
 
-def _one_line(exc: BaseException, limit: int = 1500) -> str:
-    """The error message on one line, so a cast failure keeps its column and examples.
-
-    The writer's message for a failed cast lists the columns on the lines after the
-    first; keeping only the first would hide which column broke.
-    """
-    parts = [line.strip() for line in str(exc).splitlines() if line.strip()]
-    text = " ".join(parts) if parts else repr(exc)
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
 class LoteriasLakeConverter:
     """Universal Hive Lake converter for loterias-fetcher."""
 
@@ -644,7 +619,7 @@ class LoteriasLakeConverter:
                         res.converted += 1
                     except Exception as exc:
                         res.errors.append(
-                            f"Erro em concursos {raw_file.name}: {_one_line(exc)}"
+                            f"Erro em concursos {raw_file.name}: {one_line(exc)}"
                         )
 
         # 2. Datasets 'rateio' and 'ganhadores_municipio' from JSON files
@@ -756,7 +731,7 @@ class LoteriasLakeConverter:
                                 )
                             except Exception as exc:
                                 res.errors.append(
-                                    f"Erro em {ds_name} {jf.name}: {_one_line(exc)}"
+                                    f"Erro em {ds_name} {jf.name}: {one_line(exc)}"
                                 )
                                 continue
                             if written.status == "skipped":
