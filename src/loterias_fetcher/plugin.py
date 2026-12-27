@@ -5,6 +5,7 @@ from __future__ import annotations
 import concurrent.futures
 import datetime as dt
 import os
+import threading
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -20,6 +21,7 @@ from quantilica.cli.ui import (
     make_download_progress,
 )
 from quantilica.core.http import HttpClient
+from quantilica.core.lake import file_key
 from quantilica.core.lazy_convert import lazy_lake_convert
 from quantilica.core.logging import get_logger
 from quantilica.core.registry import FetcherInfo
@@ -30,9 +32,13 @@ from rich.live import Live
 from .catalog import GROUP_ALIASES, GROUPS, list_datasets
 from .client import LoteriasClient, host_policies, host_policy
 from .constants import DEFAULT_API_HOST, MODALIDADES
+from .regeneracao import Reconciliacao, reconciliar
 from .storage import DataRepository
 
 logger = get_logger(__name__)
+
+RAZAO_REGERADO = "regerado-sem-mudanca"
+"""Motivo do ``skipped`` do resumo: o XLSX só trazia um carimbo novo."""
 
 resolve_groups = make_resolve_groups(
     GROUPS, {alias: [canon] for alias, canon in GROUP_ALIASES.items()}
@@ -60,6 +66,63 @@ class LoteriasFetcherApp(FetcherApp):
     # A API da Caixa não manda ``Last-Modified`` nem ``ETag``: o sidecar registra
     # que a data de origem é a da coleta, e não uma data desconhecida.
     default_modified_source = "coleta"
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._reconciliacoes: dict[str, Reconciliacao] = {}
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _impressao(path: Path) -> dict[Path, tuple[int, int]]:
+        """``(inode, tamanho)`` das versões do arquivo lógico de ``path``.
+
+        Serve para saber se o download gravou um arquivo (novo ou sobrescrito) ou se
+        o ``download_with_manifest`` devolveu uma versão que já existia (bytes
+        iguais): só o arquivo gravado agora passa pelo detector de regeração.
+        """
+        if not path.parent.is_dir():
+            return {}
+        chave, sufixo = file_key(path.name), path.suffix.lower()
+        achados: dict[Path, tuple[int, int]] = {}
+        for p in path.parent.iterdir():
+            if p.suffix.lower() == sufixo and file_key(p.name) == chave:
+                try:
+                    st = p.stat()
+                except OSError:
+                    continue
+                achados[p] = (st.st_ino, st.st_size)
+        return achados
+
+    def download_entry(
+        self,
+        entry: dict[str, Any],
+        output_dir: Path,
+        *,
+        dry_run: bool = False,
+        progress: Any = None,
+        force: bool = False,
+    ) -> Path:
+        """Baixa a entrada e descarta o XLSX que só foi regerado (novo carimbo)."""
+        modelo = self.path_builder(output_dir, entry, None)
+        antes = {} if dry_run else self._impressao(modelo)
+        kwargs: dict[str, Any] = {"dry_run": dry_run, "progress": progress}
+        if force:
+            kwargs["force"] = True
+        path = super().download_entry(entry, output_dir, **kwargs)
+        if dry_run or path.suffix.lower() != ".xlsx":
+            return path
+        if not path.is_file() or self._impressao(path).get(path) == antes.get(path):
+            return path  # versão que já existia (bytes iguais): nada a conferir
+        feito = reconciliar(path)
+        with self._lock:
+            self._reconciliacoes[str(feito.mantido)] = feito
+        return feito.mantido
+
+    def download_skip_reason(self, entry: dict[str, Any], path: Path) -> str | None:
+        """O XLSX só regerado não conta como baixado (não é erro)."""
+        with self._lock:
+            feito = self._reconciliacoes.pop(str(path), None)
+        return RAZAO_REGERADO if feito is not None and feito.regerada else None
 
     @staticmethod
     def _limit_workers(
@@ -162,17 +225,17 @@ class LoteriasFetcherApp(FetcherApp):
             def _worker(entry: dict[str, Any]) -> bool:
                 eid = entry.get("id", "unknown")
 
-                def _baixar(e: dict[str, Any]) -> Any:
+                def _baixar(e: dict[str, Any]) -> tuple[Any, str | None]:
                     with pool.acquire(description=f"[cyan]{eid}[/cyan]") as cb:
                         measured = stats.track().forwarding(cb)
-                        self.download_entry(
+                        saved = self.download_entry(
                             e, output_dir, progress=measured, force=force
                         )
-                        return measured
+                        return measured, self.download_skip_reason(e, saved)
 
                 try:
                     try:
-                        measured = _baixar(entry)
+                        measured, razao = _baixar(entry)
                     except Exception as exc:
                         original = originais.get(entry.get("id"))
                         if original is None:
@@ -182,8 +245,11 @@ class LoteriasFetcherApp(FetcherApp):
                             eid,
                             exc,
                         )
-                        measured = _baixar(original)
-                    stats.succeeded(measured)
+                        measured, razao = _baixar(original)
+                    if razao:
+                        stats.skipped(str(eid), razao)
+                    else:
+                        stats.succeeded(measured)
                     return True
                 except Exception as exc:  # noqa: BLE001 - vira linha do relatório
                     stats.failed()
