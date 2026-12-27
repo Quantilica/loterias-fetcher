@@ -13,8 +13,8 @@ só evita uma versão nova quando os bytes são iguais, então cada dia gravava 
 versão do bruto sem dado novo e o lake reconvertia à toa.
 
 Depois de cada download, :func:`reconciliar` compara o arquivo novo com a versão
-vigente pelos membros do ZIP (nome, tamanho descomprimido e CRC32), ignorando
-apenas o conteúdo do elemento ``AtualizadoPeloTimerJobEm`` dos
+vigente pelos membros do ZIP (nome, tamanho e sha256 do conteúdo descomprimido),
+ignorando apenas o conteúdo do elemento ``AtualizadoPeloTimerJobEm`` dos
 ``customXml/item<N>.xml``:
 
 * ``regerada``: os membros são os mesmos. O arquivo novo (e o sidecar) é
@@ -38,10 +38,10 @@ from __future__ import annotations
 
 import datetime as dt
 import enum
+import hashlib
 import logging
 import re
 import zipfile
-import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,7 +71,7 @@ _MEMBRO_COM_CARIMBO = re.compile(r"customXml/item\d+\.xml")
 """Os ``item<N>.xml`` do ``customXml``; ``itemProps*.xml`` e ``_rels`` não casam."""
 
 _TAMANHO_MAXIMO_MEMBRO_COM_CARIMBO = 1 << 20
-"""Membro maior que 1 MiB não é lido para tirar o carimbo: compara pelo CRC."""
+"""Membro maior que 1 MiB não passa pela retirada do carimbo: vale inteiro."""
 
 _ELEMENTO = re.compile(
     rb"(<(?:[\w.\-]+:)?" + ELEMENTO_CARIMBO.encode() + rb"(?:\s[^>]*)?>)"
@@ -86,8 +86,10 @@ _PARECE_CARIMBO = re.compile(
 _CARIMBO_DO_NOME = re.compile(r"@(\d{8})(?:T(\d{6}))?")
 _SUFIXO_SIDECAR = ".manifest.json"
 
-Assinatura = tuple[str, int, int]
-"""``(nome do membro, tamanho descomprimido, CRC32)``."""
+Assinatura = tuple[str, int, str]
+"""``(nome do membro, tamanho descomprimido, sha256 do conteúdo descomprimido)``."""
+
+_BLOCO = 1 << 20
 
 
 def _sem_carimbo(conteudo: bytes) -> bytes:
@@ -102,10 +104,13 @@ def _sem_carimbo(conteudo: bytes) -> bytes:
 
 
 def assinatura_membros(path: Path) -> list[Assinatura]:
-    """Os membros do ZIP como ``(nome, tamanho, CRC32)``, ordenados por nome.
+    """Os membros do ZIP como ``(nome, tamanho, sha256)``, ordenados por nome.
 
-    Nos ``customXml/item<N>.xml`` o tamanho e o CRC são os do conteúdo sem o texto
-    do elemento ``AtualizadoPeloTimerJobEm``; nos demais, os do próprio ZIP.
+    O tamanho e o sha256 são os do conteúdo descomprimido (o CRC32 do diretório do
+    ZIP não entra: ele não separa duas planilhas do mesmo tamanho com muita
+    certeza). Nos ``customXml/item<N>.xml`` valem os do conteúdo sem o texto do
+    elemento ``AtualizadoPeloTimerJobEm``. Cada membro é lido uma vez, e a leitura
+    até o fim confere o CRC32 do ZIP.
 
     Raises:
         zipfile.BadZipFile: O arquivo não é um ZIP legível (ou um membro falha o CRC).
@@ -123,9 +128,17 @@ def assinatura_membros(path: Path) -> list[Assinatura]:
                 and info.file_size <= _TAMANHO_MAXIMO_MEMBRO_COM_CARIMBO
             ):
                 conteudo = _sem_carimbo(zf.read(info))  # confere o CRC ao ler
-                membros.append((nome, len(conteudo), zlib.crc32(conteudo)))
-            else:
-                membros.append((nome, info.file_size, info.CRC))
+                membros.append(
+                    (nome, len(conteudo), hashlib.sha256(conteudo).hexdigest())
+                )
+                continue
+            digest = hashlib.sha256()
+            tamanho = 0
+            with zf.open(info) as fh:
+                while bloco := fh.read(_BLOCO):  # o EOF confere o CRC32
+                    digest.update(bloco)
+                    tamanho += len(bloco)
+            membros.append((nome, tamanho, digest.hexdigest()))
     if not membros:
         raise ValueError("ZIP sem membros")
     nomes = [m[0] for m in membros]
@@ -168,21 +181,12 @@ def comparar_xlsx(novo: Path, anterior: Path) -> Comparacao:
         return Comparacao(Veredito.INDETERMINADO, f"ilegível: {exc}")
     if do_novo != do_anterior:
         return Comparacao(Veredito.DIFERENTE, _o_que_difere(do_novo, do_anterior))
-    try:
-        # Os CRCs vêm do diretório do ZIP: confere que o conteúdo do arquivo novo
-        # os cumpre (um download truncado ou corrompido nunca vira "igual").
-        with zipfile.ZipFile(novo) as zf:
-            ruim = zf.testzip()
-    except Exception as exc:  # noqa: BLE001
-        return Comparacao(Veredito.INDETERMINADO, f"ilegível: {exc}")
-    if ruim is not None:
-        return Comparacao(Veredito.INDETERMINADO, f"membro corrompido: {ruim}")
     return Comparacao(Veredito.IGUAL, "mesmos membros fora do carimbo")
 
 
 def _o_que_difere(novo: list[Assinatura], anterior: list[Assinatura]) -> str:
-    a = {n: (t, c) for n, t, c in anterior}
-    b = {n: (t, c) for n, t, c in novo}
+    a = {n: (t, h) for n, t, h in anterior}
+    b = {n: (t, h) for n, t, h in novo}
     mudou = sorted(n for n in a.keys() & b.keys() if a[n] != b[n])
     sumiu = sorted(a.keys() - b.keys())
     surgiu = sorted(b.keys() - a.keys())
@@ -269,6 +273,8 @@ def reconciliar(
     vigente = versao_vigente(path)
     if vigente is None:
         return Reconciliacao("primeira", path, motivo="sem versão anterior")
+    if _carimbo(path.name) <= _carimbo(vigente.name):
+        return _fica(path, "indeterminada", f"não é mais nova que {vigente.name}")
     if not vigente.is_file():
         return _fica(path, "indeterminada", f"{vigente.name} sem o arquivo no disco")
     if read_manifest_sidecar(vigente) is None:
@@ -280,12 +286,9 @@ def reconciliar(
     if comparacao.veredito is Veredito.INDETERMINADO:
         return _fica(path, "indeterminada", comparacao.motivo)
 
-    try:
-        mark_sidecar_verified(vigente, verified_at=agora)
-        path.unlink()
-        manifest_sidecar_path(path).unlink(missing_ok=True)
-    except Exception as exc:  # noqa: BLE001 - na dúvida, o arquivo novo fica
-        return _fica(path, "indeterminada", f"não foi possível descartar: {exc}")
+    falha = _descartar(path, vigente, agora)
+    if falha is not None:
+        return _fica(path, "indeterminada", falha)
     logger.info(
         "%s: regerado sem mudança de dado (%s); mantida a versão %s",
         path.name,
@@ -293,6 +296,50 @@ def reconciliar(
         vigente.name,
     )
     return Reconciliacao("regerada", vigente, descartado=path, motivo=comparacao.motivo)
+
+
+def _descartar(path: Path, vigente: Path, agora: dt.datetime | None) -> str | None:
+    """Remove o arquivo novo e o sidecar sem nunca deixar um sem o outro.
+
+    O arquivo vai primeiro para um ``.tmp`` (que a descoberta de versões ignora),
+    depois o sidecar sai e só então o ``.tmp``. Se o sidecar não sai, o arquivo
+    volta ao lugar e o novo continua como versão completa.
+
+    Returns:
+        str | None: ``None`` se descartou; senão o motivo de ter mantido o novo.
+    """
+    try:
+        mark_sidecar_verified(vigente, verified_at=agora)
+    except Exception as exc:  # noqa: BLE001 - na dúvida, o arquivo novo fica
+        return f"não foi possível anotar a conferência: {exc}"
+    descarte = path.with_name(path.name + ".descartar.tmp")
+    try:
+        path.rename(descarte)
+    except OSError as exc:
+        return f"não foi possível descartar: {exc}"
+    try:
+        manifest_sidecar_path(path).unlink(missing_ok=True)
+    except OSError as exc:
+        try:
+            descarte.rename(path)
+        except OSError as volta:
+            # O arquivo novo já não está no lugar e o sidecar ficou: não há como
+            # manter o novo; vale como descartado, com os restos avisados.
+            logger.warning(
+                "%s: o sidecar não saiu (%s) e o arquivo não voltou (%s); "
+                "restos para limpar à mão: %s e o sidecar",
+                path.name,
+                exc,
+                volta,
+                descarte.name,
+            )
+            return None
+        return f"não foi possível remover o sidecar: {exc}"
+    try:
+        descarte.unlink()
+    except OSError as exc:
+        logger.warning("%s: sobrou %s (%s)", path.name, descarte.name, exc)
+    return None
 
 
 def _fica(path: Path, status: str, motivo: str) -> Reconciliacao:

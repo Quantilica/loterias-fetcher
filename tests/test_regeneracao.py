@@ -8,10 +8,13 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import logging
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Any
 
+import pytest
 from quantilica.core.manifests import (
     DownloadManifest,
     manifest_sidecar_path,
@@ -38,7 +41,7 @@ def _xlsx(
     path: Path,
     *,
     carimbo: str = "2026-12-25T04:01:25+00:00",
-    sheet: str = "<sheet>1 2 3</sheet>",
+    sheet: str | bytes = "<sheet>1 2 3</sheet>",
     props_em: str = "customXml/item3.xml",
     extra: dict[str, str] | None = None,
     props_extra: str = "",
@@ -340,3 +343,141 @@ def test_regeracoes_em_sequencia_mantem_a_primeira(tmp_path: Path) -> None:
     assert sorted(p.name for p in tmp_path.iterdir() if p.suffix == ".xlsx") == [
         "quina@20261224.xlsx"
     ]
+
+
+# -- sha256 em vez de CRC32 ----------------------------------------------------
+
+
+def _crc_forcado(prefixo: bytes, alvo: int) -> bytes:
+    """Quatro bytes que, depois de ``prefixo``, dão ``crc32 == alvo``."""
+    zero = zlib.crc32(prefixo + bytes(4))
+    colunas = [
+        zlib.crc32(prefixo + (1 << i).to_bytes(4, "little")) ^ zero for i in range(32)
+    ]
+    base: list[tuple[int, int]] = []  # (vetor reduzido, quais bits de t o compõem)
+    for i, coluna in enumerate(colunas):
+        vetor, mascara = coluna, 1 << i
+        for b, m in base:
+            if vetor ^ b < vetor:
+                vetor, mascara = vetor ^ b, mascara ^ m
+        if vetor:
+            base.append((vetor, mascara))
+    resto, mascara = alvo ^ zero, 0
+    for b, m in base:
+        if resto ^ b < resto:
+            resto, mascara = resto ^ b, mascara ^ m
+    assert resto == 0
+    cauda = mascara.to_bytes(4, "little")
+    assert zlib.crc32(prefixo + cauda) == alvo
+    return cauda
+
+
+def test_planilhas_de_mesmo_tamanho_e_mesmo_crc_sao_diferentes(
+    tmp_path: Path,
+) -> None:
+    """Só o sha256 separa duas planilhas com o mesmo tamanho e o mesmo CRC32."""
+    a = b"<sheet>estimativa 1000000</sheet>"
+    prefixo = b"<sheet>estimativa 2000000</sheet>"[: len(a) - 4]
+    b = prefixo + _crc_forcado(prefixo, zlib.crc32(a))
+    assert a != b and len(a) == len(b) and zlib.crc32(a) == zlib.crc32(b)
+    vigente = _xlsx(tmp_path / "v.xlsx", sheet=a)
+    baixado = _xlsx(tmp_path / "n.xlsx", sheet=b, carimbo="2026-12-26T04:00:00Z")
+    assert comparar_xlsx(baixado, vigente).veredito is Veredito.DIFERENTE
+
+
+# -- descarte em ordem segura ----------------------------------------------------
+
+
+def _falhar_unlink(monkeypatch: pytest.MonkeyPatch, termina_em: str) -> None:
+    original = Path.unlink
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.name.endswith(termina_em):
+            raise OSError("disco somente leitura")
+        original(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+
+def test_sidecar_que_nao_sai_devolve_o_arquivo_e_mantem_o_novo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vigente, baixado = _par(tmp_path)
+    _falhar_unlink(monkeypatch, "quina@20261225.xlsx.manifest.json")
+
+    feito = reconciliar(baixado, agora=_AGORA)
+
+    assert feito.status == "indeterminada" and feito.mantido == baixado
+    assert baixado.exists() and manifest_sidecar_path(baixado).exists()
+    assert not list(tmp_path.glob("*.tmp"))
+    monkeypatch.undo()
+    # a coleta seguinte não fica refém de um sidecar sem dado
+    amanha = _xlsx(tmp_path / "quina@20261226.xlsx", carimbo="2026-12-26T04:00:00Z")
+    _sidecar(amanha)
+    seguinte = reconciliar(amanha, agora=_AGORA)
+    assert seguinte.status == "regerada" and seguinte.mantido == baixado
+
+
+def test_sidecar_que_nao_sai_e_arquivo_que_nao_volta_avisa(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    vigente, baixado = _par(tmp_path)
+    _falhar_unlink(monkeypatch, "quina@20261225.xlsx.manifest.json")
+    original = Path.rename
+
+    def rename(self: Path, alvo: Any) -> Path:
+        if self.name.endswith(".descartar.tmp"):
+            raise OSError("sem permissão")
+        return original(self, alvo)
+
+    monkeypatch.setattr(Path, "rename", rename)
+    with caplog.at_level(logging.WARNING, logger="loterias_fetcher.regeneracao"):
+        feito = reconciliar(baixado, agora=_AGORA)
+    assert feito.status == "regerada" and feito.mantido == vigente
+    assert any("restos para limpar" in r.message for r in caplog.records)
+
+
+def test_tmp_que_nao_sai_avisa_e_nao_atrapalha(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    vigente, baixado = _par(tmp_path)
+    _falhar_unlink(monkeypatch, ".descartar.tmp")
+    with caplog.at_level(logging.WARNING, logger="loterias_fetcher.regeneracao"):
+        feito = reconciliar(baixado, agora=_AGORA)
+    assert feito.status == "regerada" and feito.mantido == vigente
+    assert any("sobrou" in r.message for r in caplog.records)
+    assert not baixado.exists() and not manifest_sidecar_path(baixado).exists()
+    assert versao_vigente(tmp_path / "quina@20261226.xlsx") == vigente
+
+
+def test_rename_que_falha_mantem_o_novo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vigente, baixado = _par(tmp_path)
+
+    def rename(self: Path, alvo: Any) -> Path:
+        raise OSError("sem permissão")
+
+    monkeypatch.setattr(Path, "rename", rename)
+    feito = reconciliar(baixado, agora=_AGORA)
+    assert feito.status == "indeterminada" and feito.mantido == baixado
+    assert baixado.exists() and manifest_sidecar_path(baixado).exists()
+
+
+# -- só a versão mais nova pode ser descartada ---------------------------------------
+
+
+def test_versao_mais_antiga_que_a_vigente_nunca_e_descartada(tmp_path: Path) -> None:
+    nova = _xlsx(tmp_path / "quina@20261226.xlsx", carimbo="2026-12-26T04:00:00Z")
+    _sidecar(nova)
+    antiga = _xlsx(tmp_path / "quina@20261224.xlsx", carimbo="2026-12-24T04:00:00Z")
+    _sidecar(antiga)
+    feito = reconciliar(antiga, agora=_AGORA)
+    assert feito.status == "indeterminada" and feito.mantido == antiga
+    assert antiga.exists() and manifest_sidecar_path(antiga).exists()
+    assert nova.exists()
+    assert read_sidecar_verified_at(nova) is None

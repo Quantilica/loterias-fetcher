@@ -60,7 +60,7 @@ Cada dataset (`concursos`, `rateio`, `ganhadores_municipio`) tem um contrato de 
 
 ## Planilha regerada sem sorteio novo
 
-A Caixa regera o XLSX de cada modalidade todo dia e grava dentro dele um carimbo de atualização (o elemento `AtualizadoPeloTimerJobEm`, nos `customXml/item*.xml` do ZIP). A planilha só muda quando há sorteio novo, mas o carimbo muda sempre, e com ele o `sha256` do arquivo. Por isso o `sync` compara o arquivo baixado com a versão vigente pelos membros do ZIP (nome, tamanho descomprimido e CRC32), ignorando só o texto desse elemento:
+A Caixa regera o XLSX de cada modalidade todo dia e grava dentro dele um carimbo de atualização (o elemento `AtualizadoPeloTimerJobEm`, nos `customXml/item*.xml` do ZIP). A planilha só muda quando há sorteio novo, mas o carimbo muda sempre, e com ele o `sha256` do arquivo. Por isso o `sync` compara o arquivo baixado com a versão vigente pelos membros do ZIP (nome, tamanho e sha256 do conteúdo descomprimido), ignorando só o texto desse elemento:
 
 - **Mesmos membros:** o arquivo novo é descartado, a versão vigente continua e o sidecar dela registra a conferência em `verified_at` (`sha256` e `fetched_at` não mudam). O resumo do `sync` conta a entrada como pulada (`regerado-sem-mudanca`).
 - **Algum membro diferente** (planilha com sorteio novo, membro novo ou removido): a versão nova é gravada ao lado da anterior.
