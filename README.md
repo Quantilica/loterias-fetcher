@@ -58,6 +58,16 @@ Cada dataset (`concursos`, `rateio`, `ganhadores_municipio`) tem um contrato de 
 - `dezenas` vazia (Loteria Federal e Loteca, que não têm colunas de bolas) agora é nula, e não texto vazio.
 - Mudar a versão do contrato (`contract_version`) faz o próximo `convert` reconverter os arquivos, sem `--force`.
 
+## Planilha regerada sem sorteio novo
+
+A Caixa regera o XLSX de cada modalidade todo dia e grava dentro dele um carimbo de atualização (o elemento `AtualizadoPeloTimerJobEm`, nos `customXml/item*.xml` do ZIP). A planilha só muda quando há sorteio novo, mas o carimbo muda sempre, e com ele o `sha256` do arquivo. Por isso o `sync` compara o arquivo baixado com a versão vigente pelos membros do ZIP (nome, tamanho descomprimido e CRC32), ignorando só o texto desse elemento:
+
+- **Mesmos membros:** o arquivo novo é descartado, a versão vigente continua e o sidecar dela registra a conferência em `verified_at` (`sha256` e `fetched_at` não mudam). O resumo do `sync` conta a entrada como pulada (`regerado-sem-mudanca`).
+- **Algum membro diferente** (planilha com sorteio novo, membro novo ou removido): a versão nova é gravada ao lado da anterior.
+- **Sem como comparar** (versão vigente sem o arquivo no disco ou sem sidecar legível, XLSX ilegível ou incompleto): a versão nova é gravada, como antes. Na dúvida, nada é descartado.
+
+As versões já gravadas não são alteradas.
+
 ## Documentação dos dados
 
 O que cada dataset contém, de onde vem, como chega ao lake e os cuidados de uso: [docs/README.md](docs/README.md).
