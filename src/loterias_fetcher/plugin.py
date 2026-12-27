@@ -103,15 +103,17 @@ class LoteriasFetcherApp(FetcherApp):
         force: bool = False,
     ) -> Path:
         """Baixa a entrada e descarta o XLSX que só foi regerado (novo carimbo)."""
-        modelo = self.path_builder(output_dir, entry, None)
-        antes = {} if dry_run else self._impressao(modelo)
         kwargs: dict[str, Any] = {"dry_run": dry_run, "progress": progress}
         if force:
             kwargs["force"] = True
+        modelo = self.path_builder(output_dir, entry, None)
+        if dry_run or modelo.suffix.lower() != ".xlsx":
+            return super().download_entry(entry, output_dir, **kwargs)
+        antes = self._impressao(modelo)
         path = super().download_entry(entry, output_dir, **kwargs)
-        if dry_run or path.suffix.lower() != ".xlsx":
+        if path.suffix.lower() != ".xlsx" or not path.is_file():
             return path
-        if not path.is_file() or self._impressao(path).get(path) == antes.get(path):
+        if self._impressao(path).get(path) == antes.get(path):
             return path  # versão que já existia (bytes iguais): nada a conferir
         feito = reconciliar(path)
         with self._lock:
