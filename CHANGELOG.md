@@ -7,6 +7,10 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não lançado]
 
+### Removido
+
+- Módulo interno `loterias_fetcher._catalog_base` (`DatasetEntry`, `GroupInfo`, `static_dataset` e `annual_datasets`), sem uso pelo pacote. O catálogo de datasets continua vindo de `loterias_fetcher.catalog` (`GROUPS`, `GROUP_ALIASES` e `list_datasets`).
+
 ## [0.6.0] - 2026-12-27
 
 ### Adicionado
